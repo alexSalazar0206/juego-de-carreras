@@ -326,6 +326,56 @@
       transition: width 0.1s linear;
     }
 
+    /* CUENTA REGRESIVA 1 -> 2 -> 3 */
+    #countdown-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(5, 6, 9, 0.42);
+      backdrop-filter: blur(3px);
+      pointer-events: none;
+    }
+
+    .countdown-track-label {
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--gold-light);
+      background: rgba(12, 14, 18, 0.85);
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+
+    .countdown-number {
+      font-size: 88px;
+      font-weight: 900;
+      line-height: 1;
+      color: #fff;
+      text-shadow: 0 0 28px rgba(212, 175, 55, 0.85), 0 6px 20px rgba(0, 0, 0, 0.9);
+      transform: scale(1);
+      transition: transform 0.18s ease, color 0.18s ease;
+    }
+
+    .countdown-number.go {
+      color: #4ade80;
+      text-shadow: 0 0 32px rgba(74, 222, 128, 0.9), 0 6px 20px rgba(0, 0, 0, 0.9);
+    }
+
+    .countdown-sub {
+      margin-top: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #e2e8f0;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+    }
+
     .race-bottom-controls {
       display: flex;
       justify-content: space-between;
@@ -485,7 +535,7 @@
 
   <!-- CONTROLES SUPERIORES -->
   <div class="top-bar">
-    <button id="gyro-btn" class="pill-btn">📱 Activar Sensor</button>
+    <button id="gyro-btn" class="pill-btn active">✅ Sensor Activo</button>
     <div style="display: flex; gap: 8px;">
       <button id="cam-btn" class="pill-btn icon-btn" style="display:none;" title="Cambiar Cámara">📷</button>
       <button id="fullscreen-btn" class="pill-btn icon-btn" title="Pantalla Completa">⛶</button>
@@ -553,6 +603,13 @@
     </div>
   </div>
 
+  <!-- CUENTA REGRESIVA 1 -> 2 -> 3 -->
+  <div id="countdown-overlay">
+    <div class="countdown-track-label" id="countdown-track">PISTA ALEATORIA</div>
+    <div class="countdown-number" id="countdown-value">1</div>
+    <div class="countdown-sub" id="countdown-sub">Prepárate y mantén GAS para arrancar</div>
+  </div>
+
   <!-- HUD DURANTE LA CARRERA -->
   <div id="race-hud">
     <div class="progress-container">
@@ -571,7 +628,7 @@
       <div class="speedo-box">
         <div class="speed-val" id="hud-speed">0</div>
         <div class="speed-unit">KM/H</div>
-        <div class="tilt-hint" id="control-hint">Inclina el celular ↔</div>
+        <div class="tilt-hint" id="control-hint">Gira el celular Izq / Der</div>
       </div>
 
       <button class="pedal-btn gas" id="btn-gas">⚡<br>GAS</button>
@@ -707,7 +764,7 @@
 
     // Estado del juego
     const state = {
-      mode: 'garage', // 'garage' | 'racing' | 'paused'
+      mode: 'garage', // 'garage' | 'countdown' | 'racing' | 'paused'
       cameraView: 'third', // 'third' | 'first'
       bikeIdx: 0,
       helmetIdx: 0,
@@ -718,15 +775,15 @@
       unlockedNumbers: [],
       distance: 0,
       goalDistance: 2200,
-      speed: 0, // km/h
-      laneX: 0, // -4.2 a +4.2
-      targetSteer: 0, // -1 a +1
-      gyroEnabled: false,
+      speed: 0, // km/h (arranca en 0 y solo sube con GAS)
+      laneX: 0, // -4.35 a +4.35
+      gyroEnabled: true,
       gyroSteer: 0,
       keyLeft: false,
       keyRight: false,
       gasPressed: false,
-      brakePressed: false
+      brakePressed: false,
+      countdownTimerId: null
     };
 
     // ==========================================
@@ -778,7 +835,6 @@
         playerGroup.remove(playerGroup.children[0]);
       }
 
-      // Ruedas
       const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 24);
       wheelGeo.rotateZ(Math.PI / 2);
 
@@ -790,12 +846,10 @@
       frontWheel.position.set(0, 0.36, -0.78);
       playerGroup.add(frontWheel);
 
-      // Chasis y Motor
       const engine = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.75), bikeMaterials.darkMetal);
       engine.position.set(0, 0.55, 0);
       playerGroup.add(engine);
 
-      // Carenado delantero y tanque
       const fairing = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.95), bikeMaterials.body);
       fairing.position.set(0, 0.78, -0.35);
       fairing.rotation.x = 0.2;
@@ -805,19 +859,16 @@
       tank.position.set(0, 0.96, 0.05);
       playerGroup.add(tank);
 
-      // Colín trasero
       const tail = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.65), bikeMaterials.accent);
       tail.position.set(0, 0.88, 0.68);
       tail.rotation.x = -0.18;
       playerGroup.add(tail);
 
-      // Escape lateral
       const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.65, 12), bikeMaterials.accent);
       exhaust.rotation.x = Math.PI / 2 - 0.25;
       exhaust.position.set(0.24, 0.48, 0.55);
       playerGroup.add(exhaust);
 
-      // Luz trasera roja
       const tailLight = new THREE.Mesh(
         new THREE.BoxGeometry(0.18, 0.06, 0.05),
         new THREE.MeshBasicMaterial({ color: 0xff1e1e })
@@ -825,16 +876,13 @@
       tailLight.position.set(0, 0.93, 1.0);
       playerGroup.add(tailLight);
 
-      // PILOTO (en 3ª persona y garaje)
       riderMeshGroup = new THREE.Group();
 
-      // Torso inclinado deportivo
       const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.28), bikeMaterials.jacket);
       torso.position.set(0, 1.28, 0.22);
       torso.rotation.x = 0.48;
       riderMeshGroup.add(torso);
 
-      // Casco
       const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.21, 20, 20), bikeMaterials.helmet);
       helmet.position.set(0, 1.62, -0.02);
       riderMeshGroup.add(helmet);
@@ -843,20 +891,17 @@
       visor.position.set(0, 1.62, -0.14);
       riderMeshGroup.add(visor);
 
-      // Brazos hacia el manillar
       [-0.24, 0.24].forEach(side => {
         const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.52, 10), bikeMaterials.jacket);
         arm.position.set(side, 1.24, -0.12);
         arm.rotation.x = 1.05;
         riderMeshGroup.add(arm);
 
-        // Piernas
         const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.065, 0.55, 10), bikeMaterials.pants);
         leg.position.set(side * 0.92, 0.78, 0.24);
         leg.rotation.x = -0.35;
         riderMeshGroup.add(leg);
 
-        // Botas / Tenis
         const boot = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.12, 0.28), bikeMaterials.boots);
         boot.position.set(side * 0.92, 0.46, 0.30);
         riderMeshGroup.add(boot);
@@ -864,7 +909,6 @@
 
       playerGroup.add(riderMeshGroup);
 
-      // MANILLAR PARA CÁMARA EN 1ª PERSONA
       cockpitGroup = new THREE.Group();
       const handleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 12), bikeMaterials.darkMetal);
       handleBar.rotation.z = Math.PI / 2;
@@ -907,7 +951,6 @@
       scene.background = new THREE.Color(track.sky);
       scene.fog = new THREE.Fog(track.fog, 35, 165);
 
-      // Suelo lateral
       groundMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(240, 400),
         new THREE.MeshStandardMaterial({ color: track.ground, roughness: 0.9 })
@@ -916,7 +959,6 @@
       groundMesh.position.z = -150;
       worldGroup.add(groundMesh);
 
-      // Asfalto
       roadMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(10.5, 400),
         new THREE.MeshStandardMaterial({ color: track.road, roughness: 0.65 })
@@ -925,7 +967,6 @@
       roadMesh.position.set(0, 0.02, -150);
       worldGroup.add(roadMesh);
 
-      // Bordes de pista
       [-5.35, 5.35].forEach(xPos => {
         const curb = new THREE.Mesh(
           new THREE.BoxGeometry(0.35, 0.12, 400),
@@ -935,7 +976,6 @@
         worldGroup.add(curb);
       });
 
-      // Líneas divisorias de carriles
       const lineGeo = new THREE.PlaneGeometry(0.18, 4.5);
       const lineMat = new THREE.MeshBasicMaterial({ color: track.line });
       for (let z = 10; z > -220; z -= 12) {
@@ -948,7 +988,6 @@
         });
       }
 
-      // Decoración lateral temática
       for (let z = 0; z > -220; z -= 14) {
         [-1, 1].forEach(side => {
           const prop = createSceneryProp(track.scenery);
@@ -1008,7 +1047,6 @@
       const obs = new THREE.Group();
 
       if (type === 'traffic') {
-        // Taxi amarillo o camión
         const isTruck = Math.random() > 0.65;
         const body = new THREE.Mesh(
           new THREE.BoxGeometry(isTruck ? 2.1 : 1.75, isTruck ? 2.6 : 1.35, isTruck ? 5.2 : 3.6),
@@ -1016,7 +1054,7 @@
         );
         body.position.y = isTruck ? 1.3 : 0.7;
         obs.add(body);
-        obs.userData = { halfW: isTruck ? 0.95 : 0.8, halfL: isTruck ? 2.4 : 1.6, speed: 65 };
+        obs.userData = { halfW: isTruck ? 0.95 : 0.8, halfL: isTruck ? 2.4 : 1.6, speed: 55 };
       } else if (type === 'rocks' || type === 'boulders') {
         const rock = new THREE.Mesh(
           new THREE.DodecahedronGeometry(1.15, 0),
@@ -1034,14 +1072,13 @@
         obs.add(iceBlock);
         obs.userData = { halfW: 0.95, halfL: 0.65, speed: 0 };
       } else {
-        // Moto rival GP
         const rival = new THREE.Mesh(
           new THREE.BoxGeometry(0.75, 1.25, 2.0),
           new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.6 })
         );
         rival.position.y = 0.65;
         obs.add(rival);
-        obs.userData = { halfW: 0.45, halfL: 0.95, speed: 125 };
+        obs.userData = { halfW: 0.45, halfL: 0.95, speed: 110 };
       }
 
       obs.position.set(lane, 0, zPos);
@@ -1066,7 +1103,6 @@
       banner.position.set(0, 5.6, 0);
       arch.add(banner);
 
-      // Cuadros blancos y negros de meta
       for (let i = -5; i <= 5; i++) {
         const sq = new THREE.Mesh(
           new THREE.BoxGeometry(0.9, 0.6, 0.45),
@@ -1117,8 +1153,19 @@
     document.getElementById('prev-bike-big').onclick = () => changeOption('bike', -1);
     document.getElementById('next-bike-big').onclick = () => changeOption('bike', 1);
 
+    function clearCountdownTimer() {
+      if (state.countdownTimerId) {
+        clearTimeout(state.countdownTimerId);
+        state.countdownTimerId = null;
+      }
+      document.getElementById('countdown-overlay').style.display = 'none';
+    }
+
     function setupGarageScene() {
+      clearCountdownTimer();
       state.mode = 'garage';
+      state.speed = 0;
+
       document.getElementById('garage-ui').style.display = 'flex';
       document.getElementById('race-hud').style.display = 'none';
       document.getElementById('cam-btn').style.display = 'none';
@@ -1132,7 +1179,6 @@
       scene.background = new THREE.Color(0x0d1017);
       scene.fog = new THREE.Fog(0x0d1017, 12, 35);
 
-      // Plataforma giratoria de exhibición
       const platform = new THREE.Mesh(
         new THREE.CylinderGeometry(2.3, 2.5, 0.16, 36),
         new THREE.MeshStandardMaterial({ color: 0x1e2430, metalness: 0.7, roughness: 0.25 })
@@ -1158,7 +1204,7 @@
     }
 
     // ==========================================
-    // 6. INICIO DE PISTA ALEATORIA Y SORTEO 2-11
+    // 6. CUENTA REGRESIVA (1 -> 2 -> 3), PISTA ALEATORIA Y SORTEO 2-11
     // ==========================================
     function pickRandomTrack() {
       let available = TRACKS.filter(t => !state.usedTrackIds.includes(t.id));
@@ -1171,16 +1217,16 @@
       return chosen;
     }
 
-    function startRandomRace(keepSameTrack = false) {
+    function startCountdownSequence(keepSameTrack = false) {
+      clearCountdownTimer();
       if (!keepSameTrack) {
         state.currentTrack = pickRandomTrack();
       }
 
-      state.mode = 'racing';
+      state.mode = 'countdown';
       state.distance = 0;
-      state.speed = 95;
+      state.speed = 0; // Detenida hasta presionar GAS
       state.laneX = 0;
-      state.targetSteer = 0;
 
       document.getElementById('garage-ui').style.display = 'none';
       document.getElementById('victory-modal').style.display = 'none';
@@ -1188,10 +1234,11 @@
       document.getElementById('race-hud').style.display = 'flex';
       document.getElementById('cam-btn').style.display = 'inline-flex';
       document.getElementById('hud-track-name').textContent = `PISTA: ${state.currentTrack.name}`;
+      document.getElementById('hud-distance').textContent = `META: ${state.goalDistance} m`;
+      document.getElementById('hud-progress-fill').style.width = '0%';
+      document.getElementById('hud-speed').textContent = '0';
 
       buildTrackEnvironment(state.currentTrack);
-
-      // Generar obstáculos iniciales
       for (let z = -45; z > -220; z -= 34) {
         spawnObstacle(z);
       }
@@ -1199,6 +1246,47 @@
       playerGroup.position.set(0, 0, 0);
       playerGroup.rotation.set(0, 0, 0);
       applyCameraView();
+
+      const overlay = document.getElementById('countdown-overlay');
+      const numEl = document.getElementById('countdown-value');
+      const trackLabelEl = document.getElementById('countdown-track');
+      const subEl = document.getElementById('countdown-sub');
+
+      trackLabelEl.textContent = `PISTA: ${state.currentTrack.name}`;
+      overlay.style.display = 'flex';
+
+      const steps = ['1', '2', '3', '¡YA!'];
+      let idx = 0;
+
+      function runStep() {
+        if (state.mode !== 'countdown') {
+          overlay.style.display = 'none';
+          return;
+        }
+
+        const currentLabel = steps[idx];
+        numEl.textContent = currentLabel;
+        numEl.classList.toggle('go', currentLabel === '¡YA!');
+        numEl.style.transform = 'scale(1.18)';
+        setTimeout(() => { numEl.style.transform = 'scale(1)'; }, 140);
+
+        if (currentLabel === '¡YA!') {
+          subEl.textContent = '¡Presiona GAS para arrancar!';
+          state.countdownTimerId = setTimeout(() => {
+            overlay.style.display = 'none';
+            if (state.mode === 'countdown') {
+              state.mode = 'racing';
+            }
+          }, 550);
+          return;
+        }
+
+        subEl.textContent = 'Prepárate para acelerar...';
+        idx += 1;
+        state.countdownTimerId = setTimeout(runStep, 850);
+      }
+
+      runStep();
     }
 
     function drawNumberFrom2To11() {
@@ -1215,6 +1303,7 @@
 
     function handleVictory() {
       state.mode = 'paused';
+      state.speed = 0;
       const prizeNum = drawNumberFrom2To11();
       document.getElementById('prize-number').textContent = prizeNum;
       document.getElementById('victory-text').innerHTML =
@@ -1224,16 +1313,16 @@
 
     function handleCrash() {
       state.mode = 'paused';
+      state.speed = 0;
       document.getElementById('crash-modal').style.display = 'flex';
     }
 
-    document.getElementById('start-race-btn').onclick = () => startRandomRace(false);
-    document.getElementById('continue-btn').onclick = () => startRandomRace(false);
-    document.getElementById('retry-btn').onclick = () => startRandomRace(true);
+    document.getElementById('start-race-btn').onclick = () => startCountdownSequence(false);
+    document.getElementById('continue-btn').onclick = () => startCountdownSequence(false);
+    document.getElementById('retry-btn').onclick = () => startCountdownSequence(true);
     document.getElementById('victory-garage-btn').onclick = setupGarageScene;
     document.getElementById('crash-garage-btn').onclick = setupGarageScene;
 
-    // Cambio de cámara (3ª persona / 1ª persona)
     function applyCameraView() {
       if (state.cameraView === 'first') {
         riderMeshGroup.visible = false;
@@ -1250,41 +1339,42 @@
     };
 
     // ==========================================
-    // 7. SENSOR DE MOVIMIENTO (GIROSCOPIO) Y CONTROLES
+    // 7. SENSOR DE MOVIMIENTO SIEMPRE ACTIVO Y CONTROLES
     // ==========================================
     const gyroBtn = document.getElementById('gyro-btn');
 
     function handleOrientation(event) {
-      if (event.gamma === null) return;
-      // Izquierda (gamma negativo) -> moto a la izquierda (-1)
-      // Derecha (gamma positivo) -> moto a la derecha (+1)
-      let tilt = event.gamma;
+      if (event.gamma === null && event.beta === null) return;
+      let tilt = event.gamma ?? 0;
       if (window.innerWidth > window.innerHeight && event.beta !== null) {
-        // Si el teléfono está en horizontal (landscape)
         tilt = event.beta;
       }
       const clamped = Math.max(-32, Math.min(32, tilt));
       state.gyroSteer = clamped / 32;
+      state.gyroEnabled = true;
     }
+
+    // Activar escucha del sensor automáticamente al cargar
+    window.addEventListener('deviceorientation', handleOrientation, true);
 
     gyroBtn.onclick = async () => {
       try {
         if (typeof DeviceOrientationEvent !== 'undefined' &&
             typeof DeviceOrientationEvent.requestPermission === 'function') {
           const perm = await DeviceOrientationEvent.requestPermission();
-          if (perm !== 'granted') return;
+          if (perm === 'granted') {
+            window.addEventListener('deviceorientation', handleOrientation, true);
+          }
         }
-        window.addEventListener('deviceorientation', handleOrientation);
-        state.gyroEnabled = true;
-        gyroBtn.classList.add('active');
-        gyroBtn.textContent = '✅ Sensor Activo';
-        document.getElementById('control-hint').textContent = 'Gira el celular Izq / Der';
       } catch (e) {
-        alert('No se pudo activar el sensor en este dispositivo. Puedes usar toque en pantalla o flechas.');
+        // Mantiene el sensor activo por defecto
       }
+      state.gyroEnabled = true;
+      gyroBtn.classList.add('active');
+      gyroBtn.textContent = '✅ Sensor Activo';
+      document.getElementById('control-hint').textContent = 'Gira el celular Izq / Der';
     };
 
-    // Pantalla completa
     document.getElementById('fullscreen-btn').onclick = () => {
       if (!document.fullscreenElement) {
         document.documentElement.requestFullscreen().catch(() => {});
@@ -1293,23 +1383,28 @@
       }
     };
 
-    // Pedales táctiles Gas y Freno
+    // Pedales táctiles Gas y Freno (la moto solo acelera/frena con estos botones o teclas)
     const btnGas = document.getElementById('btn-gas');
     const btnBrake = document.getElementById('btn-brake');
 
-    btnGas.addEventListener('pointerdown', () => { state.gasPressed = true; btnGas.classList.add('pressed'); });
-    btnGas.addEventListener('pointerup', () => { state.gasPressed = false; btnGas.classList.remove('pressed'); });
-    btnGas.addEventListener('pointerleave', () => { state.gasPressed = false; btnGas.classList.remove('pressed'); });
+    const releaseGas = () => { state.gasPressed = false; btnGas.classList.remove('pressed'); };
+    const releaseBrake = () => { state.brakePressed = false; btnBrake.classList.remove('pressed'); };
 
-    btnBrake.addEventListener('pointerdown', () => { state.brakePressed = true; btnBrake.classList.add('pressed'); });
-    btnBrake.addEventListener('pointerup', () => { state.brakePressed = false; btnBrake.classList.remove('pressed'); });
-    btnBrake.addEventListener('pointerleave', () => { state.brakePressed = false; btnBrake.classList.remove('pressed'); });
+    btnGas.addEventListener('pointerdown', (e) => { e.stopPropagation(); state.gasPressed = true; btnGas.classList.add('pressed'); });
+    btnGas.addEventListener('pointerup', releaseGas);
+    btnGas.addEventListener('pointercancel', releaseGas);
+    btnGas.addEventListener('pointerleave', releaseGas);
 
-    // Respaldo táctil en pantalla (tocar lado izquierdo/derecho) y teclado PC
+    btnBrake.addEventListener('pointerdown', (e) => { e.stopPropagation(); state.brakePressed = true; btnBrake.classList.add('pressed'); });
+    btnBrake.addEventListener('pointerup', releaseBrake);
+    btnBrake.addEventListener('pointercancel', releaseBrake);
+    btnBrake.addEventListener('pointerleave', releaseBrake);
+
+    // Respaldo de dirección táctil/teclado (nunca mueve la moto hacia adelante sola)
     canvas.addEventListener('pointerdown', (e) => {
       if (state.mode !== 'racing') return;
-      if (e.clientX < window.innerWidth * 0.45) state.keyLeft = true;
-      else if (e.clientX > window.innerWidth * 0.55) state.keyRight = true;
+      if (e.clientX < window.innerWidth * 0.42) state.keyLeft = true;
+      else if (e.clientX > window.innerWidth * 0.58) state.keyRight = true;
     });
     canvas.addEventListener('pointerup', () => {
       state.keyLeft = false;
@@ -1317,16 +1412,16 @@
     });
 
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowLeft' || e.key === 'a') state.keyLeft = true;
-      if (e.key === 'ArrowRight' || e.key === 'd') state.keyRight = true;
-      if (e.key === 'ArrowUp' || e.key === 'w') state.gasPressed = true;
-      if (e.key === 'ArrowDown' || e.key === 's') state.brakePressed = true;
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') state.keyLeft = true;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') state.keyRight = true;
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') state.gasPressed = true;
+      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') state.brakePressed = true;
     });
     window.addEventListener('keyup', (e) => {
-      if (e.key === 'ArrowLeft' || e.key === 'a') state.keyLeft = false;
-      if (e.key === 'ArrowRight' || e.key === 'd') state.keyRight = false;
-      if (e.key === 'ArrowUp' || e.key === 'w') state.gasPressed = false;
-      if (e.key === 'ArrowDown' || e.key === 's') state.brakePressed = false;
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') state.keyLeft = false;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') state.keyRight = false;
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') state.gasPressed = false;
+      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') state.brakePressed = false;
     });
 
     // ==========================================
@@ -1347,48 +1442,56 @@
         return;
       }
 
+      if (state.mode === 'countdown') {
+        state.speed = 0;
+        document.getElementById('hud-speed').textContent = '0';
+        camera.position.set(0, 2.05, 3.45);
+        camera.rotation.set(-0.14, 0, 0);
+        renderer.render(scene, camera);
+        return;
+      }
+
       if (state.mode === 'racing') {
         const bike = BIKES[state.bikeIdx];
         const track = state.currentTrack;
 
-        // Aceleración automática base + botón Gas / Freno
-        const cruiseSpeed = bike.maxSpeed * 0.68;
+        // La moto NO acelera sola: solo sube con GAS y frena con FRENO o fricción natural
         if (state.gasPressed) {
-          state.speed = Math.min(bike.maxSpeed, state.speed + 95 * dt);
+          state.speed = Math.min(bike.maxSpeed, state.speed + 115 * dt);
         } else if (state.brakePressed) {
-          state.speed = Math.max(55, state.speed - 160 * dt);
+          state.speed = Math.max(0, state.speed - 210 * dt);
         } else {
-          state.speed += (cruiseSpeed - state.speed) * 1.8 * dt;
+          // Desaceleración suave hasta detenerse si no se presiona GAS
+          state.speed = Math.max(0, state.speed - 55 * dt);
         }
 
-        // Dirección: Giroscopio o botones/teclado
+        // Dirección: Giroscopio activo o botones/teclado
         let steerInput = 0;
         if (state.gyroEnabled && Math.abs(state.gyroSteer) > 0.04) {
           steerInput = state.gyroSteer;
-        } else {
-          if (state.keyLeft) steerInput -= 1;
-          if (state.keyRight) steerInput += 1;
         }
+        if (state.keyLeft) steerInput -= 1;
+        if (state.keyRight) steerInput += 1;
+        steerInput = Math.max(-1, Math.min(1, steerInput));
 
-        const lateralSpeed = 10.5 * bike.handling * track.grip;
-        state.laneX += steerInput * lateralSpeed * dt;
+        // Permitir girar el manillar/inclinación incluso a baja velocidad y moverse lateralmente al avanzar
+        const steerFactor = Math.min(1, state.speed / 35);
+        const lateralSpeed = 10.8 * bike.handling * track.grip;
+        state.laneX += steerInput * lateralSpeed * steerFactor * dt;
         state.laneX = Math.max(-4.35, Math.min(4.35, state.laneX));
 
-        // Movimiento e inclinación realista de la moto
         playerGroup.position.x = state.laneX;
-        const targetLean = -steerInput * 0.42;
+        const targetLean = -steerInput * 0.42 * Math.max(0.25, steerFactor);
         playerGroup.rotation.z += (targetLean - playerGroup.rotation.z) * 10 * dt;
 
-        // Avance en metros
-        const metersPerSec = (state.speed / 3.6);
+        // Avance en metros solo según la velocidad actual
+        const metersPerSec = state.speed / 3.6;
         const stepZ = metersPerSec * dt;
         state.distance += stepZ;
 
-        // Rotación de ruedas
         frontWheel.rotation.x -= stepZ * 2.5;
         rearWheel.rotation.x -= stepZ * 2.5;
 
-        // Desplazar líneas y decoración
         roadLines.forEach(line => {
           line.position.z += stepZ;
           if (line.position.z > 15) line.position.z -= 228;
@@ -1399,7 +1502,6 @@
           if (prop.position.z > 15) prop.position.z -= 224;
         });
 
-        // Mostrar arco de META cuando falten menos de 180 metros
         const remaining = Math.max(0, state.goalDistance - state.distance);
         if (remaining <= 180 && !finishArch) {
           finishArch = createFinishArch();
@@ -1408,13 +1510,12 @@
           finishArch.position.z += stepZ;
         }
 
-        // Mover y verificar colisión con obstáculos
         for (let i = obstacles.length - 1; i >= 0; i--) {
           const obs = obstacles[i];
-          const relSpeed = metersPerSec - (obs.userData.speed / 3.6);
+          const rivalSpeed = state.speed > 5 ? (obs.userData.speed / 3.6) : 0;
+          const relSpeed = metersPerSec - rivalSpeed;
           obs.position.z += relSpeed * dt;
 
-          // Detección de choque
           const dx = Math.abs(obs.position.x - playerGroup.position.x);
           const dz = Math.abs(obs.position.z - playerGroup.position.z);
           if (dx < (obs.userData.halfW + 0.25) && dz < (obs.userData.halfL + 0.65)) {
@@ -1422,7 +1523,6 @@
             break;
           }
 
-          // Reciclar obstáculo si aún falta pista
           if (obs.position.z > 16) {
             if (remaining > 220) {
               const lanes = [-3.3, 0, 3.3];
@@ -1435,18 +1535,15 @@
           }
         }
 
-        // Actualizar HUD
         document.getElementById('hud-speed').textContent = Math.round(state.speed);
         document.getElementById('hud-distance').textContent = `META: ${Math.ceil(remaining)} m`;
         const pct = Math.min(100, (state.distance / state.goalDistance) * 100);
         document.getElementById('hud-progress-fill').style.width = `${pct}%`;
 
-        // Comprobar si cruzó la meta
         if (state.distance >= state.goalDistance) {
           handleVictory();
         }
 
-        // Posición de cámara (1ª o 3ª persona)
         if (state.cameraView === 'first') {
           camera.position.set(playerGroup.position.x, 1.46, -0.18);
           camera.rotation.set(-0.06, 0, playerGroup.rotation.z * 0.65);
@@ -1459,14 +1556,12 @@
       renderer.render(scene, camera);
     }
 
-    // Ajuste al rotar pantalla
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // Inicialización
     updateCustomizationUI();
     setupGarageScene();
     requestAnimationFrame(animate);
